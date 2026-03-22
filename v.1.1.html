@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>macOS Photobooth Strip</title>
+    <style>
+        :root {
+            --mac-bg: #1e1e1e;
+            --glass: rgba(255, 255, 255, 0.15);
+            --apple-red: #ff5f56;
+            --apple-yellow: #ffbd2e;
+            --apple-green: #27c93f;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            font-family: -apple-system, sans-serif;
+            background: linear-gradient(135deg, #1d2b64, #f8cdda); /* macOS Monterey Style */
+            overflow: hidden; display: flex; flex-direction: column;
+        }
+
+        /* Top Menu Bar */
+        #menu-bar {
+            height: 28px; background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(10px); color: white;
+            display: flex; justify-content: space-between;
+            align-items: center; padding: 0 20px; font-size: 13px; z-index: 100;
+        }
+
+        /* Container Kamera */
+        #main-stage {
+            flex: 1; display: flex; justify-content: center; align-items: center;
+            position: relative;
+        }
+
+        .camera-box {
+            width: 70%; max-width: 700px; background: #000;
+            border-radius: 12px; overflow: hidden;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.6);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .window-header {
+            height: 35px; background: #2d2d2d; display: flex;
+            align-items: center; padding: 0 15px;
+        }
+
+        .dot { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        .red { background: var(--apple-red); }
+        .yellow { background: var(--apple-yellow); }
+        .green { background: var(--apple-green); }
+
+        video { width: 100%; transform: scaleX(-1); display: block; }
+
+        /* Countdown Overlay */
+        #countdown {
+            position: absolute; font-size: 120px; color: white;
+            font-weight: bold; text-shadow: 0 0 20px rgba(0,0,0,0.5);
+            display: none; z-index: 50;
+        }
+
+        /* Dock */
+        #dock {
+            position: fixed; bottom: 20px; left: 50%;
+            transform: translateX(-50%); background: var(--glass);
+            backdrop-filter: blur(20px); padding: 10px 20px;
+            border-radius: 24px; border: 1px solid rgba(255,255,255,0.2);
+            display: flex; align-items: center; gap: 20px;
+        }
+
+        .btn-shutter {
+            width: 60px; height: 60px; background: white;
+            border-radius: 50%; border: 5px solid #ff3b30;
+            cursor: pointer; transition: 0.2s;
+        }
+
+        .btn-shutter:active { transform: scale(0.9); }
+        .btn-shutter:disabled { background: #888; border-color: #555; cursor: not-allowed; }
+
+        #flash {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: white; opacity: 0; pointer-events: none; z-index: 200;
+        }
+
+        .flash-anim { animation: do-flash 0.4s; }
+        @keyframes do-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+<div id="flash"></div>
+
+<div id="menu-bar">
+    <div><b></b> &nbsp; <b>Photobooth</b> &nbsp; File &nbsp; Edit &nbsp; Video &nbsp; Help</div>
+    <div id="clock">Loading...</div>
+</div>
+
+<div id="main-stage">
+    <div id="countdown">3</div>
+    
+    <div class="camera-box">
+        <div class="window-header">
+            <div class="dot red"></div>
+            <div class="dot yellow"></div>
+            <div class="dot green"></div>
+            <span style="color: #999; font-size: 12px; margin-left: 10px;">FaceTime HD Camera</span>
+        </div>
+        <video id="video" autoplay playsinline></video>
+    </div>
+</div>
+
+<div id="dock">
+    <div style="color: white; font-size: 12px; text-align: center;">
+        Mode:<br><b>4-Photo Strip</b>
+    </div>
+    <button class="btn-shutter" id="shutterBtn" onclick="startSession()"></button>
+    <div id="status" style="color: white; font-size: 12px; width: 80px;">Ready</div>
+</div>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const countdownEl = document.getElementById('countdown');
+    const shutterBtn = document.getElementById('shutterBtn');
+    const statusEl = document.getElementById('status');
+    const flash = document.getElementById('flash');
+
+    let capturedImages = [];
+
+    // Jam macOS
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('clock').textContent = now.toLocaleDateString('en-ID', {
+            weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+        }).replace(/\./g, ':');
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Init Kamera
+    async function init() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+        } catch (e) {
+            alert("Kamera tidak dapat diakses.");
+        }
+    }
+
+    async function startSession() {
+        capturedImages = [];
+        shutterBtn.disabled = true;
+        
+        for (let i = 1; i <= 4; i++) {
+            statusEl.textContent = `Taking ${i}/4...`;
+            await runCountdown(3);
+            takeSnap();
+            await new Promise(r => setTimeout(r, 1000)); // Jeda antar foto
+        }
+        
+        statusEl.textContent = "Processing...";
+        generateGrid();
+        
+        shutterBtn.disabled = false;
+        statusEl.textContent = "Saved!";
+        setTimeout(() => statusEl.textContent = "Ready", 3000);
+    }
+
+    function runCountdown(seconds) {
+        return new Promise(resolve => {
+            let count = seconds;
+            countdownEl.style.display = 'block';
+            countdownEl.textContent = count;
+            
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownEl.textContent = count;
+                } else {
+                    clearInterval(timer);
+                    countdownEl.style.display = 'none';
+                    resolve();
+                }
+            }, 800);
+        });
+    }
+
+    function takeSnap() {
+        // Efek Flash
+        flash.classList.remove('flash-anim');
+        void flash.offsetWidth;
+        flash.classList.add('flash-anim');
+
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = video.videoWidth;
+        tempCanvas.height = video.videoHeight;
+        const ctx = tempCanvas.getContext('2d');
+        
+        // Mirror
+        ctx.translate(tempCanvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0);
+        
+        capturedImages.push(tempCanvas.toDataURL('image/png'));
+    }
+
+    function generateGrid() {
+        const ctx = canvas.getContext('2d');
+        const imgW = 600;
+        const imgH = 450;
+        const padding = 40;
+        const headerH = 30; // Tinggi toolbar mac di dalam grid
+        
+        // Atur ukuran canvas untuk strip vertikal (Polaroid style)
+        canvas.width = imgW + (padding * 2);
+        canvas.height = (imgH + headerH + padding) * 4 + padding;
+
+        // Background Putih Polaroid
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let currentY = padding;
+
+        capturedImages.forEach((src, index) => {
+            const img = new Image();
+            img.onload = () => {
+                // Gambar Toolbar Mac Mini di atas setiap foto
+                ctx.fillStyle = "#e0e0e0";
+                ctx.roundRect(padding, currentY, imgW, headerH, [8, 8, 0, 0]);
+                ctx.fill();
+                
+                // Dots (Red, Yellow, Green)
+                const dotY = currentY + (headerH / 2);
+                ctx.fillStyle = "#ff5f56"; ctx.beginPath(); ctx.arc(padding + 20, dotY, 5, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = "#ffbd2e"; ctx.beginPath(); ctx.arc(padding + 40, dotY, 5, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = "#27c93f"; ctx.beginPath(); ctx.arc(padding + 60, dotY, 5, 0, Math.PI*2); ctx.fill();
+
+                // Gambar Foto
+                ctx.drawImage(img, padding, currentY + headerH, imgW, imgH);
+                
+                currentY += imgH + headerH + padding;
+
+                // Jika sudah foto terakhir, download
+                if (index === 3) {
+                    const link = document.createElement('a');
+                    link.download = `mac-strip-${Date.now()}.png`;
+                    link.href = canvas.toDataURL();
+                    link.click();
+                }
+            };
+            img.src = src;
+        });
+    }
+
+    init();
+</script>
+</body>
+</html>

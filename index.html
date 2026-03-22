@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>macOS Pro Photobooth</title>
+    <style>
+        :root {
+            --apple-red: #ff5f56; --apple-yellow: #ffbd2e; --apple-green: #27c93f;
+            --glass: rgba(255, 255, 255, 0.15);
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            font-family: -apple-system, sans-serif;
+            background: linear-gradient(135deg, #00c6ff, #0072ff);
+            overflow: hidden; display: flex; flex-direction: column; color: white;
+        }
+
+        /* Top Menu Bar */
+        #menu-bar {
+            height: 28px; background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(10px); display: flex;
+            justify-content: space-between; align-items: center;
+            padding: 0 20px; font-size: 13px; z-index: 100;
+        }
+
+        /* Layout Utama */
+        #main-container {
+            display: flex; flex: 1; padding: 20px; gap: 20px; overflow: hidden;
+        }
+
+        /* Area Kamera */
+        #camera-section {
+            flex: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            position: relative;
+        }
+
+        .mac-window {
+            width: 100%; max-width: 640px; background: #000;
+            border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .window-header {
+            height: 30px; background: #333; display: flex; align-items: center; padding: 0 10px;
+        }
+
+        .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+        .red { background: var(--apple-red); }
+        .yellow { background: var(--apple-yellow); }
+        .green { background: var(--apple-green); }
+
+        video { width: 100%; transform: scaleX(-1); display: block; }
+
+        /* Area Preview (Hapus & Retake) */
+        #preview-sidebar {
+            flex: 1; background: var(--glass); backdrop-filter: blur(10px);
+            border-radius: 15px; padding: 15px; display: flex; flex-direction: column;
+            gap: 10px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .preview-item {
+            position: relative; border-radius: 8px; overflow: hidden;
+            border: 2px solid white; aspect-ratio: 4/3; background: #222;
+        }
+
+        .preview-item img { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+
+        .btn-delete {
+            position: absolute; top: 5px; right: 5px; background: var(--apple-red);
+            color: white; border: none; border-radius: 50%; width: 25px; height: 25px;
+            cursor: pointer; font-weight: bold; font-size: 12px;
+        }
+
+        /* Controls / Dock */
+        #dock {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: var(--glass); backdrop-filter: blur(20px);
+            padding: 12px 25px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2);
+            display: flex; align-items: center; gap: 20px; z-index: 1000;
+        }
+
+        select, button.action-btn {
+            background: rgba(255,255,255,0.2); border: 1px solid white;
+            color: white; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+        }
+
+        .shutter-btn {
+            width: 50px; height: 50px; background: white; border-radius: 50%;
+            border: 4px solid var(--apple-red); cursor: pointer;
+        }
+
+        #flash {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: white; opacity: 0; pointer-events: none; z-index: 2000;
+        }
+
+        .flash-anim { animation: do-flash 0.3s; }
+        @keyframes do-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+        #countdown {
+            position: absolute; font-size: 80px; font-weight: bold; z-index: 500;
+            text-shadow: 0 0 10px rgba(0,0,0,0.5); display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="flash"></div>
+
+<div id="menu-bar">
+    <div><b></b> Photobooth Pro</div>
+    <div id="clock">00:00</div>
+</div>
+
+<div id="main-container">
+    <div id="camera-section">
+        <div id="countdown">3</div>
+        <div class="mac-window">
+            <div class="window-header">
+                <div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div>
+            </div>
+            <video id="video" autoplay playsinline></video>
+        </div>
+    </div>
+
+    <div id="preview-sidebar">
+        <h3 style="margin:0; font-size: 14px; text-align: center;">HASIL FOTO (<span id="count-label">0</span>)</h3>
+        <div id="preview-list" style="display: flex; flex-direction: column; gap: 10px;">
+            </div>
+    </div>
+</div>
+
+<div id="dock">
+    <div style="font-size: 11px;">
+        GRID:<br>
+        <select id="grid-select">
+            <option value="1">1 Foto</option>
+            <option value="2">2 Foto</option>
+            <option value="3">3 Foto</option>
+            <option value="4" selected>4 Foto</option>
+        </select>
+    </div>
+    
+    <button class="shutter-btn" id="shutterBtn" onclick="capturePhoto()"></button>
+
+    <button class="action-btn" id="saveBtn" onclick="generateFinalGrid()" style="background: var(--apple-green); display:none;">SIMPAN GRID</button>
+</div>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+    const video = document.getElementById('video');
+    const previewList = document.getElementById('preview-list');
+    const gridSelect = document.getElementById('grid-select');
+    const countLabel = document.getElementById('count-label');
+    const saveBtn = document.getElementById('saveBtn');
+    const flash = document.getElementById('flash');
+    const countdownEl = document.getElementById('countdown');
+
+    let capturedImages = [];
+
+    // Jam
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('clock').textContent = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Init Kamera
+    async function init() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+        } catch (e) { alert("Kamera tidak ditemukan."); }
+    }
+
+    // Ambil Foto
+    async function capturePhoto() {
+        const maxGrid = parseInt(gridSelect.value);
+        if (capturedImages.length >= maxGrid) {
+            alert(`Anda memilih mode ${maxGrid} grid. Hapus foto untuk mengambil ulang.`);
+            return;
+        }
+
+        // Countdown
+        countdownEl.style.display = 'block';
+        for(let i=3; i>0; i--) {
+            countdownEl.textContent = i;
+            await new Promise(r => setTimeout(r, 600));
+        }
+        countdownEl.style.display = 'none';
+
+        // Flash
+        flash.classList.remove('flash-anim');
+        void flash.offsetWidth;
+        flash.classList.add('flash-anim');
+
+        // Draw to Hidden Canvas
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = video.videoWidth;
+        tempCanvas.height = video.videoHeight;
+        const ctx = tempCanvas.getContext('2d');
+        ctx.translate(tempCanvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0);
+        
+        const dataUri = tempCanvas.toDataURL('image/png');
+        capturedImages.push(dataUri);
+        updatePreview();
+    }
+
+    // Update UI Preview
+    function updatePreview() {
+        previewList.innerHTML = '';
+        capturedImages.forEach((imgSrc, index) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item';
+            div.innerHTML = `
+                <img src="${imgSrc}">
+                <button class="btn-delete" onclick="deletePhoto(${index})">X</button>
+            `;
+            previewList.appendChild(div);
+        });
+
+        countLabel.textContent = capturedImages.length;
+        const maxGrid = parseInt(gridSelect.value);
+        saveBtn.style.display = (capturedImages.length === maxGrid) ? 'block' : 'none';
+    }
+
+    function deletePhoto(index) {
+        capturedImages.splice(index, 1);
+        updatePreview();
+    }
+
+    // Render Hasil Akhir (Grid Polaroid)
+    function generateFinalGrid() {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const imgW = 600;
+        const imgH = 450;
+        const pad = 40;
+        const headH = 35;
+
+        canvas.width = imgW + (pad * 2);
+        canvas.height = (imgH + headH + pad) * capturedImages.length + pad;
+
+        // Bg Putih
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let y = pad;
+        let loadedCount = 0;
+
+        capturedImages.forEach((src) => {
+            const img = new Image();
+            img.onload = () => {
+                // Toolbar Window
+                ctx.fillStyle = "#333";
+                ctx.beginPath();
+                ctx.roundRect(pad, y, imgW, headH, [10, 10, 0, 0]);
+                ctx.fill();
+
+                // Dots
+                const dotY = y + (headH/2);
+                ctx.fillStyle = "#ff5f56"; ctx.beginPath(); ctx.arc(pad+20, dotY, 5, 0, 7); ctx.fill();
+                ctx.fillStyle = "#ffbd2e"; ctx.beginPath(); ctx.arc(pad+40, dotY, 5, 0, 7); ctx.fill();
+                ctx.fillStyle = "#27c93f"; ctx.beginPath(); ctx.arc(pad+60, dotY, 5, 0, 7); ctx.fill();
+
+                // Image
+                ctx.drawImage(img, pad, y + headH, imgW, imgH);
+                
+                y += imgH + headH + pad;
+                loadedCount++;
+
+                if (loadedCount === capturedImages.length) {
+                    const link = document.createElement('a');
+                    link.download = `photobooth-mac-${Date.now()}.png`;
+                    link.href = canvas.toDataURL();
+                    link.click();
+                }
+            };
+            img.src = src;
+        });
+    }
+
+    init();
+</script>
+</body>
+</html>
